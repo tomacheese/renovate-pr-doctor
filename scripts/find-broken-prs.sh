@@ -6,11 +6,12 @@
 # different login).
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/check-status.sh
 source "$DIR/lib/check-status.sh"
 
 # Fork/deployment-specific defaults — override via env vars rather than
 # editing this script, so a `git pull` never clobbers a local fork's config.
-orgs=(${RENOVATE_MAINTAIN_ORGS:-book000 tomacheese jaoafa})
+read -ra orgs <<<"${RENOVATE_MAINTAIN_ORGS:-book000 tomacheese jaoafa}"
 default_assignee="${RENOVATE_MAINTAIN_DEFAULT_ASSIGNEE:-book000}"
 
 target_repo=""
