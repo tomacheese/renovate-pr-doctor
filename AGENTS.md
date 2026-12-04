@@ -12,14 +12,15 @@ Tooling and records for maintaining Renovate-authored PRs that cannot auto-merge
 - `.claude/skills/renovate-maintain/` — full sweep skill; `reference/` holds the operational detail (architecture, liveness monitoring, fix-PR conflict monitoring, escalation, dependency currency, resuming, caveats).
 - `.claude/skills/renovate-status/` — read-only status skill.
 - `.claude/agents/` — `investigator.md`, `arbiter.md`, `executor.md`, `conflict-fixer.md`.
-- `scripts/` — `find-broken-prs.sh`, `pr-ci-detail.sh`, `check-dependency-currency.sh`, helpers in `scripts/lib/`.
+- `scripts/` — `find-broken-prs.sh`, `pr-ci-detail.sh`, `check-dependency-currency.sh`, `run-tests.sh`, helpers in `scripts/lib/`.
+- `.github/workflows/ci.yml` — CI: separate `test` and `shellcheck` jobs on pull_request and push to master.
 - `STATE.md`, `records/` — run state and history (see Safety rules).
 
 ## Commands
 
 - `/renovate-maintain [--concurrency N] [--repo owner/repo] [--assignee login] [--resume]` — runs the full sweep. Side-effect-heavy; invoke only explicitly.
 - `/renovate-status [--repo owner/repo]` — read-only report; never dispatches or changes state.
-- Tests: `for t in scripts/tests/test-*.sh scripts/test-check-dependency-currency.sh; do bash "$t" || echo "FAILED: $t"; done` (they stub `gh` via `PATH`; run with `gh` resolving to the stub, i.e. no shim that reorders `PATH`).
+- Tests: `bash scripts/run-tests.sh`. It runs every test file with `BASH_ENV` cleared and a per-file timeout (`TEST_TIMEOUT`, default 60 s), continues after a failure, and exits non-zero if any file fails or times out. Tests stub `gh`/`curl` and never use the network.
 - Lint: `shellcheck scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh`
 
 ## Conventions
