@@ -168,12 +168,14 @@ assert_eq "docker latest alone produces lookup failure" "lookup-failed" "$(semve
 rm -f "$DOCKER_URL_FILE"
 unset -f curl
 
-# --- latest_maven's version-selection pipeline: pre-release must not win over stable ---
-actual="$(printf '4.12.0\n4.12.0-rc1\n' | grep -vE -- '-' | sort -V | tail -1)"
-assert_eq "maven pipeline: stable beats pre-release regardless of input order" "4.12.0" "$actual"
-
-actual="$(printf '4.12.0-rc1\n4.12.0\n' | grep -vE -- '-' | sort -V | tail -1)"
-assert_eq "maven pipeline: stable beats pre-release (reversed input order)" "4.12.0" "$actual"
+# --- latest_maven: pre-release must not win over stable, whatever the order ---
+# shellcheck disable=SC2329 # Called by latest_maven through the sourced script.
+curl() { printf '%s' "$MAVEN_RESPONSE"; }
+MAVEN_RESPONSE='{"response":{"docs":[{"v":"4.12.0"},{"v":"4.12.0-rc1"}]}}'
+assert_eq "latest_maven: stable beats pre-release" "4.12.0" "$(latest_maven group:artifact)"
+MAVEN_RESPONSE='{"response":{"docs":[{"v":"4.12.0-rc1"},{"v":"4.12.0"}]}}'
+assert_eq "latest_maven: stable beats pre-release (reversed order)" "4.12.0" "$(latest_maven group:artifact)"
+unset -f curl
 
 # --- semver_classify: v-prefix normalization (github-actions tags) ---
 assert_eq "v-prefixed proposed vs unprefixed newer latest -> stale-minor, not current" \
@@ -261,19 +263,14 @@ assert_eq "check_explained_gap: packageRule scoped to the package + keyword -> e
 
 unset -f gh
 
-# --- latest_github_actions's null-coercion branch ---
-github_actions_null_coerce() {
-  local result="$1"
-  if [[ "$result" == "null" ]]; then
-    echo ""
-  else
-    echo "$result"
-  fi
-}
-assert_eq "github-actions null-coercion: literal 'null' becomes empty" \
-  "" "$(github_actions_null_coerce "null")"
-assert_eq "github-actions null-coercion: normal tag passes through unchanged" \
-  "v4.2.1" "$(github_actions_null_coerce "v4.2.1")"
+# --- latest_github_actions: literal "null" from jq becomes empty ---
+# shellcheck disable=SC2329 # invoked indirectly by the code under test
+gh() { printf '%s\n' "$GH_ACTIONS_RESPONSE"; }
+GH_ACTIONS_RESPONSE="null"
+assert_eq "latest_github_actions: literal 'null' becomes empty" "" "$(latest_github_actions owner/repo)"
+GH_ACTIONS_RESPONSE="v4.2.1"
+assert_eq "latest_github_actions: normal tag passes through" "v4.2.1" "$(latest_github_actions owner/repo)"
+unset -f gh
 
 if [[ $fail -eq 1 ]]; then
   echo "--- one or more tests FAILED ---"
