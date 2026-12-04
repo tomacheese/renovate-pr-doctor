@@ -75,7 +75,7 @@ classify_ledger_match() {
     # Force a periodic re-look after `stale_days`, purely from the row's
     # own date column — no prose parsing, no extra `gh` calls.
     local age_days
-    age_days=$(((($(date -u -d "$today" +%s) - $(date -u -d "$row_date" +%s))) / 86400))
+    age_days=$(( ($(date -u -d "$today" +%s) - $(date -u -d "$row_date" +%s)) / 86400 ))
     if ((age_days >= stale_days)); then
         echo "recheck:stale-after-${stale_days}d"
         return

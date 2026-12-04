@@ -185,7 +185,7 @@ curl_timeout_args=(--connect-timeout 5 --max-time 30)
 
 latest_npm() {
   local pkg="$1" encoded
-  encoded="$(sed 's#/#%2f#' <<<"$pkg")"
+  encoded="${pkg//\//%2f}"
   curl -sf "${curl_timeout_args[@]}" "https://registry.npmjs.org/${encoded}" 2>/dev/null \
     | jq -r '."dist-tags".latest // empty' 2>/dev/null || echo ""
 }

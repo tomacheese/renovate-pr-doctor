@@ -3,6 +3,7 @@
 # check-dependency-currency.sh. Run: bash scripts/test-check-dependency-currency.sh
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=check-dependency-currency.sh
 source "$DIR/check-dependency-currency.sh"
 
 fail=0
@@ -38,6 +39,7 @@ for lookup in 'npm package' 'pip package' 'maven group:artifact' 'docker namespa
 done
 
 # --- extract_packages_from_body: single package ---
+# shellcheck disable=SC2016 # literal fixture text, no expansion intended
 single_pkg_body='This PR contains the following updates:
 
 | Package | Type | Update | Change |
@@ -50,6 +52,7 @@ assert_eq "single-package table row" \
   "$(printf '@book000/eslint-config\t1.15.4\t1.15.44')" "$actual"
 
 # --- extract_packages_from_body: grouped/multi-package ---
+# shellcheck disable=SC2016 # literal fixture text, no expansion intended
 multi_pkg_body='This PR contains the following updates:
 
 | Package | Type | Update | Change |
@@ -63,6 +66,7 @@ expected="$(printf 'prettier\t3.8.3\t3.9.4\ntypescript\t6.0.3\t7.0.2')"
 assert_eq "grouped-package table rows" "$expected" "$actual"
 
 # --- extract_packages_from_body: current-default 4-column layout (Package | Change | Age | Confidence) ---
+# shellcheck disable=SC2016 # literal fixture text, no expansion intended
 current_default_layout_body='This PR contains the following updates:
 
 | Package | Change | [Age](https://docs.renovatebot.com/merge-confidence/) | [Confidence](https://docs.renovatebot.com/merge-confidence/) |
@@ -73,6 +77,7 @@ assert_eq "current-default 4-column layout (Package|Change|Age|Confidence), real
   "$(printf 'typescript\t6.0.3\t7.0.2')" "$actual"
 
 # --- extract_packages_from_body: ASCII "->" arrow (older fixtures/docs) must also still work ---
+# shellcheck disable=SC2016 # literal fixture text, no expansion intended
 ascii_arrow_body='This PR contains the following updates:
 
 | Package | Change | Age | Confidence |
@@ -236,6 +241,7 @@ assert_eq "packageRule with matchPackagePatterns matching the package -> matchin
 # fixture config above (base64-encoded), and everything else (renovate.json5,
 # .github/renovate.json(5), package.json, issue list) as a miss -- mirroring
 # how a real 404 degrades under `2>/dev/null || true` in check_explained_gap.
+# shellcheck disable=SC2329 # invoked indirectly by the code under test
 gh() {
   if [[ "$1" == "api" && "$2" == *"contents/renovate.json" ]]; then
     base64 <<<"$STUB_RENOVATE_JSON_CONTENT"
