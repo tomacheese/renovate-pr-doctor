@@ -388,7 +388,7 @@ one whose latest change request is already queued, in flight, or answered).
 Also, before marking any fix PR ready, cross-check that PR:
 `gh api repos/<o>/<r>/pulls/<n>/reviews -q '.[]|"\(.user.login) \(.state)"'`
 (plus `tail` of the monitor's `events.log` for events you never saw, see
-`reference/fix-pr-conflict-monitoring.md`). Any non-`akubiusa` review that is
+`reference/fix-pr-conflict-monitoring.md`). Any review not written by the workflow's own fork account that is
 `CHANGES_REQUESTED`, or has an unanswered body, blocks ready-marking and goes
 through the review-rework path. A human review landing right after `gh pr
 ready` is expected: handle it via review rework (`gh pr ready --undo` first).
@@ -434,12 +434,12 @@ or Executor), in order:
        ready condition. Record `fixed` with `detail` stating `CI pending
        after ready: <reason>`, list it under `STATE.md` `## CI pending after
        ready` (not "draft"), mark it ready under the non-CI gates below, then
-       approve the fork gate (fix PRs are pushed from the `akubiusa` fork;
+       approve the fork gate (fix PRs are pushed from the workflow's own fork account;
        some repos hold CI at a `fork-pr-build` environment approval, with a
        github-actions "Waiting for environment approval" comment) only via
        `reference/fork-approval-gate.md` (waiting runs of every commit SHA of
        the PR, not just the head, since an older waiting run blocks the new
-       head's run; HARD RULE: book000's credential is for approving this
+       head's run; HARD RULE: the approver credential is for approving this
        gate only, plus the read-only calls needed to find the waiting
        run/environment id; never for merging, reviews, comments, pushes, PR
        edits/ready/draft, issues, settings or reading other data, and never

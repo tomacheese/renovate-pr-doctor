@@ -47,7 +47,7 @@ sub-agent is dispatched by the orchestrator once you return `proceed`.
 
    **Durable fixes only**: prefer the option that makes future Renovate bumps work unattended over one that needs re-editing per bump (e.g. a version-pinned `patchedDependencies` key rename); a semver-range key with a version-less patch filename, or dropping an already-upstream-fixed patch, beats a pin bump.
 
-   **Credentials**: never use `~/.config/gh-book000` or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
+   **Credentials**: never use the approver credential (`$RENOVATE_APPROVER_GH_CONFIG_DIR`) or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
 
    **Hard rule**: never choose (or propose) `skipLibCheck: true` / `--skipLibCheck` as an option; it is forbidden by the user. Prefer a Renovate packageRule cap, Node-runtime alignment plus an override, or `skip`.
 

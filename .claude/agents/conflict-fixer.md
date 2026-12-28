@@ -85,7 +85,7 @@ only ever interleaving with another PR's unrelated section.
    commands the original fix PR's investigator/executor used — check
    `package.json`'s `scripts` for `lint`/`test`/`package` equivalents) to
    confirm nothing broke in the rebase.
-   **Credentials**: never use `~/.config/gh-book000` or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
+   **Credentials**: never use the approver credential (`$RENOVATE_APPROVER_GH_CONFIG_DIR`) or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
    Rebasing must not add `skipLibCheck: true` (or `--skipLibCheck`) anywhere; if a conflict resolution would, stop and report `blocked`.
    Rebasing must not introduce a version bump or any cooldown bypass (72h rule: no direct version younger than 72h, no `minimumReleaseAgeExclude`); if a rebase would, stop and report `blocked`.
 6. Force-push the rebased branch (`git push --force-with-lease`) — do NOT

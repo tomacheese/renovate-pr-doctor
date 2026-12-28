@@ -50,7 +50,7 @@ pending:
 - The re-armed monitor's review-feedback already-reported file also starts
   empty, so every existing review/comment on an open fix PR re-emits once.
   Before acting, check `## Review-rework queue` and the PR's own thread:
-  skip items already answered (a reply by `akubiusa` after the feedback, or
+  skip items already answered (a reply by the workflow's own fork account after the feedback, or
   a push after the review) rather than reworking twice.
 - If `## Review-rework queue` has `in-flight`/`pending` entries left over,
   reconcile like the conflict-fixer queue: check each fix PR's branch and

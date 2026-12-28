@@ -74,7 +74,7 @@ this needs continuous polling, not a fixed-interval single check) that:
   inline review comments, and PR conversation comments. Sources:
   `gh pr view <n> -R <owner/repo> --json reviews,comments` and `gh api
   repos/<owner>/<repo>/pulls/<n>/comments` (inline comments). Exclude the
-  fix PR's own author (the `akubiusa` account, i.e. this workflow). Bots
+  fix PR's own author (the workflow's own fork account). Bots
   (including Copilot) are emitted as `REVIEW-BOT`, everyone else as
   `REVIEW-HUMAN`. Emit one line
   per new item (`REVIEW-HUMAN|REVIEW-BOT <owner/repo>#<n> <kind> <author>`, kind =
