@@ -14,6 +14,7 @@ cat >"$stub_dir/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$CURL_ARGS_FILE"
 printf '%s\n' '{"dist-tags":{"latest":"1.2.3"},"info":{"version":"1.2.3"},"response":{"docs":[{"v":"1.2.3"}]},"results":[{"name":"1.2.3"}]}'
+echo 200 # status line appended by curl -w
 EOF
 chmod +x "$stub_dir/curl"
 export PATH="$stub_dir:$PATH" CURL_ARGS_FILE="$stub_dir/curl-args"
@@ -35,7 +36,7 @@ for lookup in 'npm package' 'pip package' 'maven group:artifact' 'docker namespa
   actual="$(lookup_latest_version "$manager" "$package")"
   assert_eq "$manager lookup returns version" "1.2.3" "$actual"
   actual="$(cat "$CURL_ARGS_FILE")"
-  assert_eq "$manager curl timeout arguments" $'-sf\n--connect-timeout\n5\n--max-time\n30' "$(head -n 5 <<<"$actual")"
+  assert_eq "$manager curl timeout arguments" $'-sS\n--connect-timeout\n5\n--max-time\n30' "$(head -n 5 <<<"$actual")"
 done
 
 # --- extract_packages_from_body: single package ---
@@ -130,6 +131,18 @@ assert_eq "mixed ecosystems -> unknown" "unknown" "$actual"
 actual="$(printf 'README.md\n' | infer_manager_from_files)"
 assert_eq "no manifest files -> unknown" "unknown" "$actual"
 
+# --- infer_manager_from_files: subdirectory manifests (regression: root-only match made nearly every PR "unknown") ---
+actual="$(printf 'example-app/package.json\nexample-app/yarn.lock\n' | infer_manager_from_files)"
+assert_eq "monorepo subdir npm manifest" "npm" "$actual"
+actual="$(printf 'example-app/.node-version\n' | infer_manager_from_files)"
+assert_eq ".node-version -> node" "node" "$actual"
+actual="$(printf 'svc/Dockerfile\n' | infer_manager_from_files)"
+assert_eq "subdir Dockerfile -> docker" "docker" "$actual"
+actual="$(printf 'a/Cargo.toml\na/Cargo.lock\n' | infer_manager_from_files)"
+assert_eq "Cargo -> cargo" "cargo" "$actual"
+actual="$(printf 'package.json\nDockerfile\n' | infer_managers_from_files | tr '\n' ' ')"
+assert_eq "mixed -> candidate list" "npm docker " "$actual"
+
 # --- semver_classify ---
 assert_eq "minor gap" "stale-minor" "$(semver_classify 1.15.4 1.15.44)"
 assert_eq "major gap" "stale-major" "$(semver_classify 6.0.3 7.0.2)"
@@ -148,7 +161,7 @@ assert_eq "core version dominates prerelease" "current" "$(semver_classify 2.0.0
 assert_eq "major prerelease gap" "stale-major" "$(semver_classify 1.9.9 2.0.0-rc.1)"
 # shellcheck disable=SC2329 # Called by latest_docker through the sourced script.
 curl() {
-  printf '%s' "$DOCKER_RESPONSE"
+  printf '%s\n200' "$DOCKER_RESPONSE"
   printf '%s\n' "${!#}" > "$DOCKER_URL_FILE"
 }
 DOCKER_URL_FILE="$(mktemp)"
@@ -170,7 +183,7 @@ unset -f curl
 
 # --- latest_maven: pre-release must not win over stable, whatever the order ---
 # shellcheck disable=SC2329 # Called by latest_maven through the sourced script.
-curl() { printf '%s' "$MAVEN_RESPONSE"; }
+curl() { printf '%s\n200' "$MAVEN_RESPONSE"; }
 MAVEN_RESPONSE='{"response":{"docs":[{"v":"4.12.0"},{"v":"4.12.0-rc1"}]}}'
 assert_eq "latest_maven: stable beats pre-release" "4.12.0" "$(latest_maven group:artifact)"
 MAVEN_RESPONSE='{"response":{"docs":[{"v":"4.12.0-rc1"},{"v":"4.12.0"}]}}'

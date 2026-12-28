@@ -76,6 +76,10 @@ pending (not yet dispatched, in order):
 done this sweep: 12 (fixed=5 skipped=6 blocked=1)
 ```
 
+Fix-PR follow-up work has its own sections, same format: `## Conflict-fixer
+queue` and `## Review-rework queue` (see
+`reference/fix-pr-conflict-monitoring.md`).
+
 `checks` is the comma-joined failing check names discovery already reported
 for that PR (column 4 of `scripts/find-broken-prs.sh`'s output) — carried
 through the queue so it's available, without any extra `gh` call, both when
@@ -86,7 +90,12 @@ note `recheck-of: <prior status>/<prior root_cause_signature>` next to it so
 the dispatched Investigator gets that context for free instead of starting
 from zero.
 
-Update it in the same commit as any per-PR `STATE.md` subsection change
+When sibling PRs in one repo share a cause already covered by an open or
+merged fix PR, pass that fix PR in the dispatch so the Investigator reports
+`skipped` as `covered-by-fix-pr` instead of opening a duplicate (worked well
+for youtube-live-recorder#1517-#1523).
+
+Update it together with any per-PR `STATE.md` subsection change
 that moves a slot (dispatch, terminal completion, escalation handoff) — it
 is cheap (one small section) and is what makes `--resume` reconstruct the
 sweep instead of restarting it from scratch.
@@ -228,6 +237,11 @@ For each candidate PR from discovery:
     own date column), and it bounds how long a wrong "it'll resolve itself"
     call can go unchallenged.
 
+  When a `recheck` of a `blocked` row shows its blocker is gone (e.g. the
+  an org-wide CI outage ended: the previously
+  failing job passes on a sibling PR), immediately re-queue every other row sharing that
+  `root_cause_signature` instead of waiting for the age-based backstop.
+
   This keeps the common case — a PR still failing for the exact
   already-understood reason — on the original fast, zero-`gh`-call path
   (most `blocked`/`skipped` recurrences hit `drop` immediately), while
@@ -267,7 +281,11 @@ step 2) and, on a future sweep, to re-run this same staleness check without
 an extra `gh` call. For a `recheck:<reason>` candidate, also carry
 `recheck-of: <prior status>/<prior root_cause_signature>` from the matched
 row. Write it to `STATE.md`'s `## Queue` section (all pending, no in-flight
-yet), commit.
+yet), commit. Also create `records/YYYY-MM-DD-run.md` with a
+`# YYYY-MM-DD sweep` / `## Findings` skeleton if it does not exist (sub-agents
+otherwise report "no run file, wrote nothing"). Sub-agents append their
+findings row to that run file; the orchestrator alone appends the ledger row
+(sub-agents never write the ledger).
 
 Then fill up to `--concurrency` slots: dispatch one Investigator sub-agent
 per PR taken off the front of the queue (`subagent_type: investigator`),
@@ -279,7 +297,12 @@ has another sub-agent in flight (same-repo
 serialization: never two Investigators racing to push competing fix
 branches into the same repo). Send all of a fill's `Agent` calls in a
 single message so they actually run concurrently. Move each dispatched PR
-from `pending` to `in-flight` in `STATE.md`, commit.
+from `pending` to `in-flight` in `STATE.md`, and at each dispatch create that
+PR's `### owner/repo#pr` subsection under `## Targets and their state` with
+`checkpoint: investigation-started` (the checkpoint name the investigator
+expects), so the sub-agent has a subsection to update.
+
+**Standing rules to state explicitly in every Investigator/Executor/rework dispatch prompt**: (1) 72h cooldown: no direct version younger than 72h (or the repo's stricter effective cooldown), no `minimumReleaseAgeExclude` or other bypass; (2) never set `skipLibCheck: true` (or `--skipLibCheck`) in any fix PR; (3) durable fixes only: no fix that needs re-editing on every Renovate bump (e.g. renaming a version-pinned pnpm `patchedDependencies` key); use a semver-range key plus a version-less patch filename, or drop the patch; (4) Renovate settings reusable across repositories (e.g. the `ghcr.io/pnpm/pnpm` Dockerfile tag `customManager`) go into the shared preset in `book000/templates`, not into per-repo `renovate.json`.
 
 Start the liveness-monitoring cron (see `reference/liveness-monitoring.md`)
 the moment the first sub-agent is dispatched, if one isn't already running.
@@ -290,10 +313,11 @@ this cron to matter more here — but it is still best-effort only (see
 Start the fix-PR conflict monitor (see `reference/fix-pr-conflict-monitoring.md`)
 as soon as the first fix PR is opened (the first `fixed` row with a real
 `fix_pr_url` appended to today's `records/ledger-YYYY-MM-DD.tsv` this
-sweep) — a persistent `Monitor` polling
-every fix PR opened so far both for `mergeable`/`mergeStateStatus` drift
-*and* for reaching a terminal GitHub state (`MERGED`/`CLOSED`), if one isn't
-already running. This is a separate mechanism from the liveness cron above:
+sweep) — a persistent `Monitor` running `scripts/fix-pr-monitor.sh`
+(optional `$1` = ledger path, `$FIX_PR_MONITOR_INTERVAL` = poll seconds,
+default 300) polling every fix PR opened so far for `mergeable`/`mergeStateStatus` drift, for
+new review feedback (`REVIEW` lines), *and* for reaching a terminal GitHub
+state (`MERGED`/`CLOSED`), if one isn't already running. This is a separate mechanism from the liveness cron above:
 it catches fix PRs that go stale *after* their own sub-agent already
 finished successfully, because other unrelated PRs kept merging into the
 default branch throughout the sweep — and it also tracks each fix PR through
@@ -301,12 +325,40 @@ to merge/close so the sweep's true end state is known without a manual
 re-check. On a detected conflict, dispatch a `conflict-fixer` sub-agent
 (`subagent_type: conflict-fixer`) per `reference/fix-pr-conflict-monitoring.md`'s procedure — same
 `--concurrency` pool/same-repo-serialization discipline, tracked in its own
-`## Conflict-fixer queue` STATE.md section. On a detected merge/close,
+`## Conflict-fixer queue` STATE.md section. On detected review
+feedback, read it yourself and, if it is an actionable change request,
+dispatch a review-rework `investigator` (same branch/PR, no new PR) per
+`reference/fix-pr-conflict-monitoring.md`'s "On detected review feedback" —
+same pool/serialization, tracked in a `## Review-rework queue` STATE.md
+section. On a detected merge/close,
 independently confirm via `gh pr view --json state` and append a one-line
 note to the PR's `STATE.md` subsection per `reference/fix-pr-conflict-monitoring.md`'s
 "On a detected merge or close" — no slot bookkeeping needed; flag an *unexpected* close
 (not already explained by a conflict-fixer `closed-redundant` finding or a
 user RESET) to the user rather than silently recording it.
+
+Arm it as exactly `scripts/fix-pr-monitor.sh records/ledger-YYYY-MM-DD.tsv 2>/dev/null`,
+where the date is the sweep's run date (keep appending to that ledger after
+midnight; the script's default is today's date) — no pipe stages
+(a `| grep` in front of the event stream is suspected of swallowing a
+`REVIEW` event) and stderr discarded to silence `gh` hint
+noise. The script emits `REVIEW-HUMAN` (non-bot reviewer: act on it) and
+`REVIEW-BOT` (bot/Copilot: usually informational) lines and appends every
+event line to `${TMPDIR:-/tmp}/fix-pr-monitor-<date>/events.log` for
+reconciliation (see Step 4 "Reconcile"). Its fast path also emits
+`CHANGES-REQUESTED <url>` for ledger PRs every
+`$FIX_PR_MONITOR_FAST_INTERVAL` seconds (default 60): a safety net, not a
+substitute for Step 4 "Reconcile".
+
+The script also emits `CI-FAILED owner/repo#n <check names>` (once per head
+SHA) when an OPEN fix PR has failing checks, so a red fix PR is surfaced even
+after its sub-agent already reported. Handle it as in Step 4's CI verification:
+send the failing checks back to the sub-agent via `SendMessage`.
+
+A `Monitor` expires after at most 30 minutes: re-arm it on every expiry notice
+until `ALL FIX PRS TERMINAL` is emitted (see `reference/operational-caveats.md`).
+
+**Monitor keep-alive cron.** The Monitor tool caps `timeout_ms` at 30 minutes (use `timeout_ms: 1800000`) and has no `persistent` parameter in the current schema (do not pass it), and an expiry notice may not be acted on promptly (the orchestrator can be mid-task or idle). So when the fix-PR Monitor is first armed, and again whenever you find none, also create a recurring `CronCreate` job (e.g. minutes 17,47) whose prompt checks `pgrep -f scripts/fix-pr-monitor.sh` and, if it is not running and any fix PR of the run is still OPEN, re-arms the Monitor with the exact command above (write the sweep's literal ledger path into the cron prompt); the job deletes itself (`CronDelete`) once all fix PRs are MERGED/CLOSED. This keep-alive cron is separate from, and must NOT be deleted together with, the liveness and ready-sweep crons.
 
 ### 4. The refill loop — this is the core of the skill
 
@@ -325,6 +377,21 @@ particular, dispatching the sibling an escalation calls for (Arbiter on
 `NEEDS_ARBITER`, Executor on Arbiter `proceed`) is the orchestrator's own
 non-delegable responsibility, done immediately — never something to
 characterize as "waiting" on the escalating sub-agent.
+
+**Reconcile (never rely on the monitor stream alone).** At the start of EVERY
+turn that handles a sub-agent report, a monitor/cron event, or a user message,
+and again before the final report, run
+`gh search prs --author=@me --state=open --review=changes_requested --json url`
+(one call covering all fix PRs) and handle every listed fix PR immediately, not
+just the PR in the current report (a PR stays listed until re-reviewed, so skip
+one whose latest change request is already queued, in flight, or answered).
+Also, before marking any fix PR ready, cross-check that PR:
+`gh api repos/<o>/<r>/pulls/<n>/reviews -q '.[]|"\(.user.login) \(.state)"'`
+(plus `tail` of the monitor's `events.log` for events you never saw, see
+`reference/fix-pr-conflict-monitoring.md`). Any non-`akubiusa` review that is
+`CHANGES_REQUESTED`, or has an unanswered body, blocks ready-marking and goes
+through the review-rework path. A human review landing right after `gh pr
+ready` is expected: handle it via review rework (`gh pr ready --undo` first).
 
 On every `SendMessage` report you receive (from any Investigator, Arbiter,
 or Executor), in order:
@@ -350,6 +417,74 @@ or Executor), in order:
      way — it already exists and its own ledger row, if any, already
      reflects the CI-fix outcome, not this separate currency decision).
 2. **Terminal handling** (frees the slot):
+   - **Verify fix-PR CI before recording `fixed`** (applies BEFORE appending a
+     `fixed` ledger row and before freeing the slot). For any report with a
+     real `fix_pr_url`, run `gh pr checks <n> -R <owner/repo>` yourself — do
+     not trust the sub-agent's claim, since sub-agents often only ran a
+     subset of checks locally (a PR was
+     once reported `fixed` while red on `lint:prettier`).
+     - All required checks passed → record `fixed` as below.
+     - Any check failing → do NOT record `fixed` and do NOT free the slot.
+       Send the failing check names and the run URL back to the same
+       sub-agent via `SendMessage` to fix on the same branch (same PR, no new
+       PR), and keep the slot in-flight in `STATE.md`, noted as a rework.
+     - Checks pending/queued/not yet run, blocked by a fork-PR approval
+       gate (checks skipped/pending at an "Approval gate" step), or blocked
+       by a time-based rule such as `minimumReleaseAge` → CI state is NOT a
+       ready condition. Record `fixed` with `detail` stating `CI pending
+       after ready: <reason>`, list it under `STATE.md` `## CI pending after
+       ready` (not "draft"), mark it ready under the non-CI gates below, then
+       approve the fork gate (fix PRs are pushed from the `akubiusa` fork;
+       some repos hold CI at a `fork-pr-build` environment approval, with a
+       github-actions "Waiting for environment approval" comment) only via
+       `reference/fork-approval-gate.md` (waiting runs of every commit SHA of
+       the PR, not just the head, since an older waiting run blocks the new
+       head's run; HARD RULE: book000's credential is for approving this
+       gate only, plus the read-only calls needed to find the waiting
+       run/environment id; never for merging, reviews, comments, pushes, PR
+       edits/ready/draft, issues, settings or reading other data, and never
+       by sub-agents; needs the user's standing authorization for that
+       credential, otherwise it is a human action and you never approve it
+       yourself). Re-run `gh pr checks` after approving and on later events
+       (`REVIEW-BOT` gate comment, `CI-FAILED`, reports); if CI later fails,
+       `gh pr ready <n> --undo` and rework. For a time-based block, also
+       schedule a one-shot `CronCreate` at the unblock time that messages the
+       sub-agent to rerun the failed jobs (an idle sub-agent never wakes up
+       on its own).
+   - **Mark the fix PR ready** (right after the sub-agent reports done and
+     the non-CI gates below pass; sub-agents open fix PRs as drafts and never
+     mark them ready). Per the user's global rule, CI state (fork approval
+     gate, queued runners, Docker builds not yet run) is NOT a ready
+     condition: mark ready as soon as the conditions hold, then approve the
+     gate and watch CI; if CI fails afterwards, `gh pr ready --undo` and
+     rework. Run `gh pr ready <n> --repo <owner/repo>` only when ALL hold:
+     the PR is still a draft (`gh pr view --json isDraft`); no check is
+     currently FAILING per your own `gh pr checks` (a failing check goes
+     back to the sub-agent first); the pre-PR review gate below is
+     satisfied; `mergeable != CONFLICTING`; no unresolved review threads,
+     outstanding `CHANGES_REQUESTED`, or pending Copilot review feedback;
+     the investigator's local verification is done; the Reconcile check
+     above is clean.
+     Also confirm the diff adds no `minimumReleaseAge*` settings and that every direct version it changes beyond the Renovate PR's own (pnpm, Node, actions, dependencies) is at least 72h old (`npm view <pkg> time --json` or the ecosystem equivalent; 72h unless the repo's effective cooldown is stricter); otherwise send it back. Also `git diff` the fix PR for any added `skipLibCheck` (`gh pr diff <n> -R <o>/<r> | grep -E '^[[:space:]]*\+' | grep -iE 'skipLibCheck|minimumReleaseAge|stabilityDays'`; do not anchor on a bare `^+`, since tools such as rtk reformat diff output) and refuse to mark ready if found. Sanity-check that the grep sees the diff (at least one known added line must appear), or read the final tsconfig/pnpm-workspace/renovate/package.json settings at the PR head SHA via `gh api repos/<o>/<r>/contents/<path>?ref=<sha>`. Every Investigator/Executor/rework dispatch prompt must state the 72h cooldown rule explicitly.
+     Also spot-check any reported push: `git -C <clone> remote -v` must show a `git@github.com:` push URL (SSH-only rule); an https push URL is a violation to send back to the sub-agent.
+     **Pre-PR review gate**: Investigators/Executors have no Agent tool, so
+     they cannot run `/lite-review` or `/deep-review` and report
+     `pre_pr_review: self-review (no Agent tool)`; the orchestrator owns the
+     gate. Diff within the lite limits (at most 5 files and 150 changed
+     lines, excluding lockfiles): read the diff yourself and record that in
+     `STATE.md`. Larger diff: run `/deep-review <PR URL>` (review mode, in
+     your own session) before marking ready, keep the PR draft only until that
+     review finishes and track it in `STATE.md`. If `gh pr ready` fails, leave it as
+     a draft and note the reason. Never merge. A conflict-fixer or
+     review-rework dispatch re-enters this flow: the sub-agent first
+     returns an already-ready PR to draft (`gh pr ready <n> --undo`), and
+     after its report you re-check for failing CI and mark it ready again under
+     these same conditions.
+   - **Sibling PRs covered by one fix PR** (same root cause): write a
+     `fixed` ledger row with the shared fix PR URL for a sibling only when
+     the investigator verified it shares the cause; leave unverified
+     siblings in the queue and dispatch them with a `covered-by-fix-pr:
+     <URL>` hint instead of recording them unverified.
    - Arbiter `skip`, or any terminal `fixed`/`skipped`/`blocked` report →
      confirm the sub-agent's own `STATE.md` subsection/`records` row are
      present and consistent, then append a row to today's
@@ -379,9 +514,9 @@ or Executor), in order:
    `in-flight`. If the entire remaining queue is same-repo-blocked (every
    pending PR's repo already has something in flight), leave the slot idle
    for now — it will be tried again on the next completion.
-4. Commit the `STATE.md` queue-state change alongside whatever per-PR
-   commit the completion/dispatch already required — don't add an extra
-   round-trip just for the queue bookkeeping.
+4. Write the `STATE.md` queue-state change in the same edit as whatever
+   per-PR update the completion/dispatch already required — don't add an
+   extra round-trip just for the queue bookkeeping.
 
 Trust the structured `SendMessage` report; do not re-derive status by
 re-reading the sub-agent's full transcript unless something looks
@@ -397,7 +532,17 @@ lists are empty.
 
 Once the main `in-flight` and `pending` are both empty, **the sweep's fix
 PRs can still go stale afterward** (see `reference/fix-pr-conflict-monitoring.md`)
-— so close-out has two parts:
+— so close-out has two parts. **Empty queue + nothing in flight ends only the
+dispatch phase, not the sweep.** The sweep is finished only when every fix PR
+of the run is terminal (`MERGED`/`CLOSED`): the **monitoring phase** follows.
+Keep the fix-PR Monitor armed and RE-ARM it on every expiry notice
+("Monitor expired after 30m…") for as long as any fix PR is OPEN; stop only
+after it reports `ALL FIX PRS TERMINAL` or the user says to stop. During the
+monitoring phase keep acting on events: review feedback -> rework, `CONFLICT`
+-> conflict-fixer, `CI-FAILED` -> investigate/rework (or empty-commit
+retrigger plus gate approval), and keep the fork-gate approval and a ready-sweep
+(lists only PRs still draft because a non-CI gate is unmet or a rework is in progress). The liveness and ready-sweep crons may be deleted once no
+drafts or in-flight agents remain; the Monitor re-arm is independent of them.
 
 - Extend `records/YYYY-MM-DD-run.md`'s `## Summary` section covering
   everything processed this sweep (root-cause clustering, any follow-up
@@ -412,14 +557,20 @@ PRs can still go stale afterward** (see `reference/fix-pr-conflict-monitoring.md
   YYYY-MM-DD, see `records/YYYY-MM-DD-run.md`. Currently idle."). `## Phase`
   should describe the *current* state in a few lines, not accumulate a
   history of every past sweep — that history already lives in `records/`.
+- **Recurrence check**: `awk -F'\t' '{print $2"\t"$5}' records/ledger*.tsv | sort | uniq -c | awk '$1>=2'` (also compare fix PR titles per repo). A repo with 2+ rows of the same `root_cause_signature` family is a trigger for a durable fix (propose or dispatch one) rather than another per-bump patch; list it in the report.
+- **Self-check before reporting**: is a keep-alive cron present? Is a Monitor armed right now? If not and any fix PR is OPEN, arm it first. The report must state that the monitoring phase continues (never that the monitor is stopped) and list the still-open fix PRs.
 - Report to the user: total counts by status (`fixed` / `skipped` /
   `blocked` / still-`escalated`-pending-human-review, if any) across the
-  whole sweep, and confirm the queue is fully drained (0 pending, 0
-  in-flight) — or, if you stopped early for a genuine blocking reason,
+  whole sweep, list separately any fix PR whose CI was never confirmed green
+  (the `CI pending after ready` rows from Step 4 that never went green), list separately any fix PR left as
+  a draft and why (e.g. `gh pr ready` failed, conflict, pending review
+  feedback, missing pre-PR review), and confirm the queue is fully
+  drained (0 pending, 0 in-flight) — or, if you stopped early for a genuine blocking reason,
   say exactly what's left in the queue and why you stopped.
 - **Do not stop the fix-PR conflict monitor just because the main queue
-  drained.** Keep it (and its `## Conflict-fixer queue` section) running
-  until it, too, has 0 pending/in-flight *and* it reports its
+  drained.** Keep it (and its `## Conflict-fixer queue` and `## Review-rework
+  queue` sections) running until they, too, have 0 pending/in-flight, no
+  open fix PR has unanswered review feedback, *and* it reports its
   `ALL FIX PRS TERMINAL` summary line (every fix PR this sweep opened has
   reached `MERGED`/`CLOSED`) — since other Renovate PRs can keep merging
   into default branches well after this sweep's own Investigators/Executors
@@ -428,15 +579,15 @@ PRs can still go stale afterward** (see `reference/fix-pr-conflict-monitoring.md
   (with the usual one-off independent spot-check if anything looks
   inconsistent) rather than manually re-`gh pr view`-ing every ledger row —
   the monitor now tracks merge/close itself specifically so this close-out
-  step doesn't need a manual sweep. Only once both queues are empty *and*
+  step doesn't need a manual sweep. Only once all queues are empty *and*
   every fix PR is confirmed terminal is the sweep truly closed; only then
-  call `TaskStop` on the conflict `Monitor` if it's still running
-  persistently.
+  call `TaskStop` on the conflict `Monitor` if it's still running,
+  and delete the keep-alive cron.
 
 ## Resuming (`--resume`)
 
 See `reference/resuming.md` for the full reconciliation procedure (per-PR
-checkpoint handling, conflict-fixer queue re-arming).
+checkpoint handling, conflict-fixer and review-rework queue re-arming).
 
 ## Operational caveats
 

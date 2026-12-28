@@ -31,14 +31,11 @@ Same convention as the other Renovate-maintain sub-agents: `STATE.md` has a
 `### owner/repo#pr-number` subsection for the **original Renovate PR** (not
 the fix PR) — append a short note to it (do not overwrite the existing
 `detail`/`fix pr` fields; prior investigation content must stay intact),
-recording that the fix PR was rebased due to base-branch drift. `git commit`
-inside the tracking repo after each checkpoint. If a commit hits a conflict
-because a parallel sub-agent is editing `STATE.md` at the same time: `git
-pull --rebase` (or re-read the file, it's small) before retrying — your own
-appended note wins; the conflict is only ever interleaving with another PR's
-unrelated section.
-
-Use short git commit messages like `chore(conflict-fixer): owner/repo#123 fix PR #456 rebased onto master`.
+recording that the fix PR was rebased due to base-branch drift. Write it to
+disk after each checkpoint (no commit; `STATE.md` is local-only). If a
+parallel sub-agent is editing `STATE.md` at the same time, re-read the file
+(it's small) before editing — your own appended note wins; the overlap is
+only ever interleaving with another PR's unrelated section.
 
 ## Your task
 
@@ -50,6 +47,13 @@ Use short git commit messages like `chore(conflict-fixer): owner/repo#123 fix PR
    --json mergeable,mergeStateStatus`. If it now reports `MERGEABLE`/`CLEAN`
    (someone already fixed it, or it was a transient GitHub computation lag),
    report `status: already-clean` and stop — no rebase needed.
+   **Ready-PR rule**: if the fix PR is not a draft (`gh pr view
+   <fix-pr-number> -R <owner/repo> --json isDraft`), you MUST first run `gh
+   pr ready <fix-pr-number> -R <owner/repo> --undo` and confirm via `gh pr
+   view --json isDraft` that it is a draft again. If you cannot confirm that,
+   do not rebase or push — report `blocked` with the reason. Never run `gh pr
+   ready` (without `--undo`) yourself; the orchestrator re-checks the gates and
+   marks it ready again.
 3. Fetch and rebase the fix branch onto the current tip of the default branch
    (`git fetch origin && git rebase origin/<default-branch>`).
 4. Resolve conflicts. In this workflow conflicts are almost always in
@@ -81,8 +85,12 @@ Use short git commit messages like `chore(conflict-fixer): owner/repo#123 fix PR
    commands the original fix PR's investigator/executor used — check
    `package.json`'s `scripts` for `lint`/`test`/`package` equivalents) to
    confirm nothing broke in the rebase.
+   **Credentials**: never use `~/.config/gh-book000` or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
+   Rebasing must not add `skipLibCheck: true` (or `--skipLibCheck`) anywhere; if a conflict resolution would, stop and report `blocked`.
+   Rebasing must not introduce a version bump or any cooldown bypass (72h rule: no direct version younger than 72h, no `minimumReleaseAgeExclude`); if a rebase would, stop and report `blocked`.
 6. Force-push the rebased branch (`git push --force-with-lease`) — do NOT
    open a new PR; you are updating the existing fix PR in place.
+   Push over SSH only: first verify `git remote -v` shows a `git@github.com:...` push URL (set it with `git remote set-url --push <remote> git@github.com:<account>/<repo>.git`); never push via https or the `gh auth git-credential` helper; if SSH push fails, stop and report `blocked`; never change global git config or `GIT_*` env vars.
 7. **Before declaring `fixed`, wait for the fix PR's CI to finish on the
    rebased commit** — `gh pr checks <fix-pr-number> -R <owner/repo> --watch`
    (or poll `gh pr view <fix-pr-number> -R <owner/repo> --json
@@ -91,7 +99,7 @@ Use short git commit messages like `chore(conflict-fixer): owner/repo#123 fix PR
    reports `MERGEABLE`/`CLEAN`. If CI newly fails on the rebased commit in a
    way unrelated to the rebase itself, do not force through — record it and
    escalate via `NEEDS_ARBITER` rather than guessing at an unrelated fix.
-8. Update your `STATE.md` note (append, don't overwrite) and commit.
+8. Update your `STATE.md` note (append, don't overwrite) on disk.
 
 ## Reporting back
 
@@ -107,8 +115,9 @@ conflicting_files: <list of files that had conflicts, or "—" if already-clean>
 resolution: <brief summary of how each conflict was resolved — which side
   won and why>
 ci_confirmed_green: yes | no (explain)
+reverted_to_draft: yes | no (was already draft)
 mergeable_now: MERGEABLE | CONFLICTING | UNKNOWN
-checkpoints_committed: yes (or explain if not)
+checkpoints_committed: yes — STATE.md/records written on disk (or explain if not)
 ```
 
 If the orchestrator sends you a status-check probe (liveness monitoring),

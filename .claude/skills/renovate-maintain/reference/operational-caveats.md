@@ -3,7 +3,7 @@
 - `CronCreate` liveness monitoring is session-scoped and best-effort — it
   does not survive the session ending, is capped at 7 days, and only fires
   while idle. State on disk (`STATE.md`, `records/` — including the
-  per-run-date `ledger-YYYY-MM-DD.tsv` files — and git commits) is the
+  per-run-date `ledger-YYYY-MM-DD.tsv` files) is the
   only real durability guarantee, which is exactly what
   the `## Queue` section and `--resume` are for. Say this plainly in the
   end-of-sweep report rather than implying continuous monitoring.
@@ -21,3 +21,8 @@
   deliberately, not by default, and mention the scale of the sweep (queue
   size, expected sub-agent count) to the user before starting a
   large one if it wasn't already an explicit, sized request.
+- A `Monitor` (e.g. `scripts/fix-pr-monitor.sh`) is killed by the harness after
+  at most 30 minutes, not by the script. Re-arm it on every expiry notice until
+  `ALL FIX PRS TERMINAL` is emitted; the script's per-run state dir
+  (`${TMPDIR:-/tmp}/fix-pr-monitor-<date>/`) makes re-arming safe (no repeated
+  events).

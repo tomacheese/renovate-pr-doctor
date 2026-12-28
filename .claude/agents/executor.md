@@ -1,7 +1,7 @@
 ---
 name: executor
 description: Implements exactly the Arbiter's chosen option for one Renovate PR that was escalated and resolved with verdict `proceed`, per `.claude/skills/renovate-maintain/reference/`. Dispatch as a sibling once an Arbiter reports `proceed` — pass the case, the Arbiter's chosen option and reasoning, and the existing clone path; this file supplies the rest. Implements only the named option — never re-opens the option space.
-tools: Bash, Read, Edit, Write, Grep, Glob, SendMessage
+tools: Bash, Read, Edit, Write, Grep, Glob, SendMessage, Skill
 model: sonnet
 ---
 
@@ -24,18 +24,19 @@ options, and you do not substitute your own judgment for the Arbiter's.
 
 Same rules as the Investigator: `STATE.md` has a `### owner/repo#pr-number`
 subsection for your PR under `## Targets and their state` — **you own this
-subsection only**. `records/YYYY-MM-DD-run.md` (today's date) has a row for
-your PR — **you own this row only**. Never edit another PR's subsection/row.
+subsection only**. `records/YYYY-MM-DD-run.md` (today's date) has a
+`## Findings` section: append (or update) a `### owner/repo #pr — <status>`
+subsection (2-4 lines: root cause, fix PR if any, caveats) — **you own only
+your own subsection**. Never edit another PR's subsection, and never write the
+ledger (the orchestrator does).
 
-Write/update your own STATE.md subsection and records row, then `git commit`
-(inside the tracking repo), at each checkpoint: `arbiter-proceed` (already set
-by the Arbiter) → `fix-pr-opened` → `completed`. If a commit or edit hits a
-conflict because a parallel sub-agent is editing the same two files: `git
-pull --rebase` (or re-read the file, it's small) before retrying — your own
+Write/update your own STATE.md subsection and records subsection, on disk (no
+commit; both are local-only), at each checkpoint: `arbiter-proceed` (already set
+by the Arbiter) → `fix-pr-opened` → `completed`. If a parallel
+sub-agent is editing the same two files, re-read the file (it's small)
+before retrying — your own
 subsection/row content wins; the conflict is only ever interleaving with
 another PR's unrelated section.
-
-Use short git commit messages like `chore(pilot): owner/repo#123 executor implemented option C`.
 
 ## Your task
 
@@ -60,6 +61,30 @@ Use short git commit messages like `chore(pilot): owner/repo#123 executor implem
      (`gh pr create --repo <owner/repo> --head <your-account>:<branch> --base
      <default-branch>`). Only report `blocked` if forking/pushing to the fork
      also fails.
+   - **SSH-only push (mandatory)**: clone/fetch may use https read-only, but push ONLY over SSH. Before the first push, add or verify an SSH push remote for the target (`git remote add fork git@github.com:<account>/<repo>.git`, or `git remote set-url --push <remote> git@github.com:<account>/<repo>.git`) and confirm with `git remote -v` that the push URL is `git@github.com:...`. Push only to that remote; never push via an https URL or the `gh auth git-credential` helper. If the SSH push fails, stop and report `blocked`; never fall back to https. Never change global git config or `GIT_*` env vars.
+   - **Durable fixes only**: prefer fixes that make future Renovate bumps work unattended over fixes that need re-editing per bump (overrides, pins, patches). For `ERR_PNPM_UNUSED_PATCH`/`ERR_PNPM_OUTDATED_LOCKFILE` caused by a version-pinned `patchedDependencies` key, use a semver-range key (e.g. `pkg@^1.3.0`) with a version-less patch filename, or drop the patch if upstream already fixed the issue; never just bump the pinned version.
+   - **Credentials**: never use `~/.config/gh-book000` or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
+   - **No `skipLibCheck`**: never set or enable `skipLibCheck: true` in any tsconfig (or equivalents such as `--skipLibCheck`) in any fix PR; use a Renovate packageRule cap, Node-runtime alignment plus an override, or escalate/skip instead.
+   - **Cooldown (72h rule)**: the effective cooldown is the strictest of the repo's own pnpm/npm `minimumReleaseAge`, Renovate `minimumReleaseAge`/`stabilityDays` (including inherited `extends` presets; the shared `book000/templates//renovate/base` preset sets `stabilityDays: 3` for every package except `@book000/*`), and defaults to 72h (3 days) for non-`@book000/*` packages when unknown. A fix PR never bumps any direct version (pnpm/`packageManager`, Node via `.node-version`/`.nvmrc`/`engines`/Docker image tags, actions, every dependency) to one younger than that window and never adds `minimumReleaseAgeExclude` or any other bypass; pick the newest version older than the window, and when in doubt keep the Renovate-proposed version. If installing needs a bypass, stop and report.
+   - **Verify before opening the PR**:
+     1. Run the FULL CI-equivalent local checks, not a subset: every lint
+        script in the repo's CI workflow (including prettier), plus `tsc`
+        and the tests. A fix PR once went red on `lint:prettier` because only
+        eslint/tsc/vitest were run.
+     2. After any `eslint --fix`, re-run prettier (`eslint --fix` can leave
+        whitespace-only lines).
+     3. Run `git diff origin/<default> --stat` and confirm only intended
+        files are in the diff. Never commit generated or scratch artifacts
+        (e.g. `.vitest/json/output.json` was once committed with host paths
+        in it).
+   - **Pre-PR review (self-review only)**: before `gh pr create`, review your own diff carefully (`git diff`, against the repo's conventions) and fix what you find. You have no Agent tool, so the `/lite-review` and `/deep-review` sub-agent pipelines cannot run here; never claim a review skill was run — report `pre_pr_review: self-review (no Agent tool)`. The orchestrator runs the real pre-PR review gate before marking the PR ready.
+   - Open the fix PR as a **draft** (`gh pr create --draft ...`): its CI
+     result is unknown at creation. Never mark it ready and never merge it —
+     the orchestrator marks it ready after verifying CI itself.
+   - After opening the PR, check its actual CI with `gh pr checks` and
+     report the real results in your report, including "pending at fork
+     approval gate" explicitly when that is the state. Never claim green
+     without it.
    - Opening this fix PR (not merging it) is pre-authorized — no need to ask
      before opening it. Do NOT merge it under any circumstances.
    - Once opened/updated: update STATE.md (`checkpoint: fix-pr-opened`,
@@ -93,10 +118,11 @@ renovate_pr_url: <url>
 option_implemented: <the Arbiter's chosen option, verbatim>
 fix_branch: <branch name, or "—">
 fix_pr_url: <URL, or "—">
+pre_pr_review: self-review (no Agent tool) (the orchestrator decides the review gate)
 notes: <if NEEDS_ARBITER: what made the chosen option not implementable as
   described. If blocked: the environmental obstacle. Otherwise a brief
   closing note.>
-checkpoints_committed: yes (or explain if not)
+checkpoints_committed: yes — STATE.md/records written on disk (or explain if not)
 ```
 
 If the orchestrator sends you a status-check probe (liveness monitoring),

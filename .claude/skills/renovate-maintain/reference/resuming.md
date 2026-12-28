@@ -25,7 +25,7 @@ If `## Queue` is empty/absent (no interrupted sweep), `--resume` has
 nothing to do for the main queue — say so; that's what `/renovate-status`
 is for if the user just wants a look.
 
-**Also check `STATE.md`'s `## Conflict-fixer queue` section independently**
+**Also check `STATE.md`'s `## Conflict-fixer queue` and `## Review-rework queue` sections independently**
 of the main `## Queue` — the two are unrelated to whether the other has
 interrupted work, since fix PRs can keep going stale long after the main
 sweep itself finished (see `fix-pr-conflict-monitoring.md`). A
@@ -47,6 +47,16 @@ pending:
   correctly reports `ALL FIX PRS TERMINAL` immediately if everything
   actually finished while the monitor wasn't running, instead of silently
   assuming so.
+- The re-armed monitor's review-feedback already-reported file also starts
+  empty, so every existing review/comment on an open fix PR re-emits once.
+  Before acting, check `## Review-rework queue` and the PR's own thread:
+  skip items already answered (a reply by `akubiusa` after the feedback, or
+  a push after the review) rather than reworking twice.
+- If `## Review-rework queue` has `in-flight`/`pending` entries left over,
+  reconcile like the conflict-fixer queue: check each fix PR's branch and
+  thread directly (the rework may have been pushed/replied to already),
+  fold unresolved ones into `pending`, and re-dispatch per
+  `fix-pr-conflict-monitoring.md`'s "On detected review feedback".
 - If `## Conflict-fixer queue` has `in-flight`/`pending` entries left over
   from an interrupted sweep, reconcile the same way as the main queue:
   check each in-flight fix PR's actual `mergeable` state directly (it may
