@@ -63,11 +63,30 @@ Arbiter.
    package (Pending Approval / Rate-Limited / Errored / etc.). If either
    explains the gap, it is **not** stale — record the explanation and move
    on.
+   A newer version published less than the **effective cooldown** ago is an
+   **explained** lag (npm: `npm view <pkg> time --json`). The effective
+   cooldown is the strictest of the repo's pnpm/npm `minimumReleaseAge`,
+   Renovate `minimumReleaseAge`/`stabilityDays` (including `extends`
+   presets: `book000/templates//renovate/base` sets `stabilityDays: 3` for
+   everything except `@book000/*`), defaulting to 72h for non-`@book000/*`
+   packages when unknown. It applies to pnpm/`packageManager`, Node
+   (`.node-version`/`.nvmrc`/`engines`/Docker tags), actions and every
+   direct dependency. The script does not check this yet, so the
+   Investigator must: when stale, pick the newest version older than the
+   window (never newer), classify the rest `stale-explained`, and when in
+   doubt keep the Renovate-proposed version.
 5. **Classify** each package's result as one of: `current` (PR already
    proposes latest, or no newer version exists), `stale-explained`
    (gap exists but justified by config/dashboard), `stale-unexplained-
    minor` (patch/minor gap, no justification found), `stale-unexplained-
    major` (major-version gap, no justification found).
+   Each result carries an `error` field: when `classification` is
+   `lookup-failed` it says why (HTTP status, curl/jq/gh missing, parse
+   error, unsupported manager/registry, or no single manager).
+   Manifests are matched by basename, so monorepo subdirectories count;
+   `.node-version`/`.nvmrc` -> `node` (nodejs.org), `Cargo.*` -> `cargo`
+   (crates.io), and an `owner/repo` that is not a Docker Hub image falls
+   back to GitHub releases.
 6. **On lookup failure** (private/internal registry, auth required, rate
    limited, unknown manager, parse failure) — skip that package's currency
    check entirely and fall back to the base behavior (fix CI for whatever
@@ -119,3 +138,15 @@ applies — findings never split across bullets within one PR):
    the Renovate PR currently proposes. Record which packages were checked
    and their explanation (if any) in the PR's `STATE.md` subsection for
    traceability.
+
+## Prefer durable fixes
+
+For `ERR_PNPM_UNUSED_PATCH`/`ERR_PNPM_OUTDATED_LOCKFILE` from a version-pinned `patchedDependencies` key, never just bump the pinned version (a recurring per-bump treadmill: github-changelog-translator #1647, #1662, #1728, #1909). Use a semver-range key (e.g. `pkg@^1.3.0`, verified with pnpm 12.24.0) and a version-less patch filename, or drop the patch if upstream fixed it. The same applies to overrides and pins in other tooling.
+
+## Forbidden fix: `skipLibCheck`
+
+A tsc/type breakage from a dependency bump is never fixed with `skipLibCheck: true` (or `--skipLibCheck`). Use a Renovate packageRule cap, Node-runtime alignment plus an override, or escalate/skip.
+
+## Cooldown: never bypass it in a fix PR
+
+Never add or accept `minimumReleaseAgeExclude` entries (or any other cooldown bypass) in a fix PR. If installing a version needs one, stop and report instead of committing it. Instead, wait out the cooldown and let Renovate auto-merge.

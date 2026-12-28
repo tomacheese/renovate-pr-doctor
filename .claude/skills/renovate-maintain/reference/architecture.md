@@ -89,7 +89,7 @@ polluting its own context.
   investigation-started / root-cause-identified / escalated / fix-pr-opened /
   completed / skipped / blocked, it writes/updates **its own PR-specific section**
   in `STATE.md` and, once known, its own row in
-  `records/YYYY-MM-DD-run.md`, then commits. Each sub-agent only ever touches
+  `records/YYYY-MM-DD-run.md`, on disk (no commit). Each sub-agent only ever touches
   its own section/row (never another PR's), so parallel sub-agents don't
   conflict on the same file. This makes intermediate progress durable across
   auto-compact even if the orchestrator itself hasn't yet processed a

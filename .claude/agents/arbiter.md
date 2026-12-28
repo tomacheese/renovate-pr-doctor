@@ -45,6 +45,12 @@ sub-agent is dispatched by the orchestrator once you return `proceed`.
    unacceptable risk relative to benefit. Skip is a legitimate, final outcome
    for that PR in this run — it is not a failure.
 
+   **Durable fixes only**: prefer the option that makes future Renovate bumps work unattended over one that needs re-editing per bump (e.g. a version-pinned `patchedDependencies` key rename); a semver-range key with a version-less patch filename, or dropping an already-upstream-fixed patch, beats a pin bump.
+
+   **Credentials**: never use the approver credential (`$RENOVATE_APPROVER_GH_CONFIG_DIR`) or any other account's credentials, and never set `GH_CONFIG_DIR`; only the orchestrator may touch the fork-approval-gate credential, and only for that gate.
+
+   **Hard rule**: never choose (or propose) `skipLibCheck: true` / `--skipLibCheck` as an option; it is forbidden by the user. Prefer a Renovate packageRule cap, Node-runtime alignment plus an override, or `skip`.
+
    **Exception — dependency-currency major-version findings always resolve
    to `escalate-to-user`, never a unilateral `proceed`.** If the
    Investigator's notes flag a `stale-unexplained-major` dependency
@@ -63,8 +69,9 @@ sub-agent is dispatched by the orchestrator once you return `proceed`.
      chosen option and reasoning (do not implement it yourself — a fresh
      execution sub-agent will do that).
    - If `skip`: `checkpoint: skipped` with `detail` explaining why, and update
-     that PR's row in `records/YYYY-MM-DD-run.md` (today's date) to
-     `status: skipped` with the reasoning — this is terminal for that PR in
+     that PR's `### owner/repo #pr — skipped` subsection under `## Findings`
+     in `records/YYYY-MM-DD-run.md` (today's date; create it if absent) with
+     the reasoning — this is terminal for that PR in
      this run, no further sub-agent will be dispatched.
    - If `escalate-to-user`: `checkpoint: escalated-to-user` with `detail`
      summarizing the package, proposed vs. latest version, and the
@@ -72,10 +79,9 @@ sub-agent is dispatched by the orchestrator once you return `proceed`.
      main coordinator relays your findings to the human and reports back
      the human's decision (at which point it becomes `arbiter-proceed` or
      `skipped` per their answer, same as above).
-   Commit either way, from inside the orchestrator's working directory (this
+   Write either way, on disk in the orchestrator's working directory (this
    tracking repo's root) — inherited from the dispatching session's cwd; do
-   not hardcode a path — with a message like `chore(pilot): owner/repo#123
-   arbiter verdict: proceed`.
+   not hardcode a path. No commit: `STATE.md` and `records/` are local-only.
 
 ## Report back
 
@@ -87,7 +93,7 @@ repo: owner/repo
 renovate_pr_url: <url>
 chosen_option: <letter/name, or "—" if skip>
 reasoning: <your independent justification, 2-4 sentences>
-checkpoints_committed: yes (or explain if not)
+checkpoints_committed: yes — STATE.md/records written on disk (or explain if not)
 ```
 
 If your verdict is `proceed`, do NOT implement the fix yourself — the
