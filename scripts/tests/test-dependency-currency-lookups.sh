@@ -67,17 +67,23 @@ out="$(lookup_latest_version github-releases notarepo 2>&1)"
 check "non owner/repo github name explained" "not an owner/repo github name: notarepo" "$out"
 unset -f gh
 
-# main(): mixed ecosystems try each candidate; failure surfaces in `error`
+# main(): mixed ecosystems are lookup-failed; nested manifests still count
 # shellcheck disable=SC2016,SC2329 # literal fixture text; invoked indirectly
 gh() { # arg shapes: pr view N --repo R --json body -q .body | pr diff N --repo R --name-only | api ...
   if [[ "$1 $2" == "pr view" ]]; then printf '| Package | Change |\n|---|---|\n| [eslint](x) | `9.0.0` -> `9.1.0` |\n'
   elif [[ "$1 $2" == "pr diff" ]]; then printf 'package.json\nDockerfile\n'
   else return 1; fi
 }
-out="$(main o/r 1 2>/dev/null | jq -c '.[0] | [.manager,.latest_version,.classification,.error]')"
-check "main: mixed files, npm candidate succeeds" '["npm","9.9.9","stale-unexplained-minor",""]' "$out"
-out="$(STUB_CODE=500 main o/r 1 2>/dev/null | jq -r '.[0] | .classification + "|" + .error')"
-check "main: all candidates fail -> lookup-failed with reasons" "1" "$([[ "$out" == "lookup-failed|[npm] HTTP 500"* ]] && echo 1 || echo 0)"
+out="$(main o/r 1 2>/dev/null | jq -r '.[0] | [.manager,.latest_version,.classification] | join("|")')"
+check "main: mixed files -> lookup-failed" "unknown||lookup-failed" "$out"
+# shellcheck disable=SC2016,SC2329 # literal fixture text; invoked indirectly
+gh() {
+  if [[ "$1 $2" == "pr view" ]]; then printf '| Package | Change |\n|---|---|\n| [eslint](x) | `9.0.0` -> `9.1.0` |\n'
+  elif [[ "$1 $2" == "pr diff" ]]; then printf 'app/package.json\n'
+  else return 1; fi
+}
+out="$(STUB_CODE=500 main o/r 1 2>/dev/null | jq -r '.[0] | .manager + "|" + .classification + "|" + .error')"
+check "main: nested manifest detected, failure reason in error" "1" "$([[ "$out" == "npm|lookup-failed|HTTP 500"* ]] && echo 1 || echo 0)"
 unset -f gh
 
 rm -f "$STUB_URL_FILE"

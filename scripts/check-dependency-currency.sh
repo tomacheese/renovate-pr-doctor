@@ -453,33 +453,17 @@ main() {
   body="$(gh pr view "$pr" --repo "$repo" --json body -q .body)"
   files="$(gh pr diff "$pr" --repo "$repo" --name-only)"
   manager="$(infer_manager_from_files <<<"$files")"
-  # Mixed ecosystems: no single manager, so try each detected one per package.
-  local candidates
-  candidates="$(infer_managers_from_files <<<"$files")"
-
   results="[]"
   while IFS=$'\t' read -r pkg from to; do
     [[ -z "$pkg" ]] && continue
-    local errf pm m lerr=""
-    latest=""
+    local errf lerr=""
     errf="$(mktemp)"
-    pm="$manager"
-    if [[ "$manager" == unknown && -n "$candidates" ]]; then
-      for m in $candidates; do
-        latest="$(lookup_latest_version "$m" "$pkg" "$to" 2>"$errf")"
-        if [[ -n "$latest" ]]; then pm="$m"; break; fi
-        lerr+="[$m] $(tr '\n' ' ' <"$errf")"
-      done
-      [[ -n "${latest:-}" ]] || lerr="${lerr:-no manager detected from changed files}"
-    else
-      latest="$(lookup_latest_version "$manager" "$pkg" "$to" 2>"$errf")"
-      if [[ -z "$latest" ]]; then
-        lerr="$(tr '\n' ' ' <"$errf")"
-        [[ "$manager" == unknown ]] && lerr="manager unknown: no manifest file recognised in changed files; ${lerr}"
-      fi
+    latest="$(lookup_latest_version "$manager" "$pkg" "$to" 2>"$errf")"
+    if [[ -z "$latest" ]]; then
+      lerr="$(tr '\n' ' ' <"$errf")"
+      [[ "$manager" == unknown ]] && lerr="manager unknown: zero or several ecosystems in changed files; ${lerr}"
     fi
     rm -f "$errf"
-    [[ -n "$latest" ]] && lerr=""
     classification="$(semver_classify "$to" "$latest")"
     explanation=""
     if [[ "$classification" == stale-* ]]; then
@@ -490,7 +474,7 @@ main() {
         classification="stale-unexplained-${classification#stale-}"
       fi
     fi
-    results="$(jq -c --arg pkg "$pkg" --arg manager "$pm" --arg proposed "$to" \
+    results="$(jq -c --arg pkg "$pkg" --arg manager "$manager" --arg proposed "$to" \
       --arg latest "$latest" --arg classification "$classification" --arg explanation "$explanation" --arg error "$lerr" \
       '. + [{package: $pkg, manager: $manager, proposed_version: $proposed, latest_version: $latest, classification: $classification, explanation: $explanation, error: $error}]' \
       <<<"$results")"

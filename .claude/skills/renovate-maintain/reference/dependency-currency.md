@@ -82,11 +82,11 @@ Arbiter.
    major` (major-version gap, no justification found).
    Each result carries an `error` field: when `classification` is
    `lookup-failed` it says why (HTTP status, curl/jq/gh missing, parse
-   error, unsupported manager/registry, or no manifest recognised).
+   error, unsupported manager/registry, or no single manager).
    Manifests are matched by basename, so monorepo subdirectories count;
    `.node-version`/`.nvmrc` -> `node` (nodejs.org), `Cargo.*` -> `cargo`
    (crates.io), and an `owner/repo` that is not a Docker Hub image falls
-   back to GitHub releases. Mixed-ecosystem PRs try each detected manager.
+   back to GitHub releases.
 6. **On lookup failure** (private/internal registry, auth required, rate
    limited, unknown manager, parse failure) — skip that package's currency
    check entirely and fall back to the base behavior (fix CI for whatever

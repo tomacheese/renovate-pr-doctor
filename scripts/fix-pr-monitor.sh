@@ -6,7 +6,7 @@
 #        FIX_PR_MONITOR_FAST_INTERVAL  change-request check seconds (default 60)
 #        FIX_PR_MONITOR_SELF  login whose reviews/comments are ignored (default: the gh user)
 # Emits: CHANGES-REQUESTED <url> /  CONFLICT / TERMINAL / REVIEW-HUMAN / REVIEW-BOT / CI-FAILED lines, then `ALL FIX PRS TERMINAL (N)`.
-#   REVIEW-HUMAN = non-bot author (CHANGES_REQUESTED etc. -> needs action); REVIEW-BOT = bot/Copilot (usually informational).
+#   REVIEW-HUMAN = non-bot author (act only after the author trust check in the reference doc); REVIEW-BOT = bot/Copilot (usually informational).
 #   Empty-body COMMENTED reviews are skipped (their inline comments are emitted separately).
 # Every emitted line is also appended, timestamped, to $D/events.log (durable cross-check; see events query in
 #   fix-pr-conflict-monitoring.md). Run under Monitor directly with stderr discarded and NO pipe stages: `scripts/fix-pr-monitor.sh 2>/dev/null`.

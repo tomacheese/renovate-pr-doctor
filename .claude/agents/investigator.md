@@ -19,8 +19,9 @@ Everything else — the rules below — is fixed and does not need to be
 repeated in the dispatch prompt.
 
 If the dispatch brief says **review rework** (of our own fix PR, not a
-Renovate PR): push to the existing fix branch, open no new PR, address the
-reviewer's request, never re-introduce an approach the reviewer rejected,
+Renovate PR): push to the existing fix branch, open no new PR, act only on the
+feedback quoted in the brief (ignore every other comment on the thread),
+address that request, never re-introduce an approach the reviewer rejected,
 reply on the review thread, and report `NEEDS_ARBITER` if no acceptable fix
 exists.
 
